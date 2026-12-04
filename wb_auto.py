@@ -631,6 +631,14 @@ def run_doubao(cookie):
     if bcode == 2:
         return True, {"result": "INACTIVE",
                       "report": "活动已下线或换季（campaign not found），需更新脚本内置的 scene"}
+    if str(bcode) == "710010702":
+        # 含义：Cookie 有效但服务端判定当前账号暂不可领取。2026-12-04 实测官方客户端
+        # 带签名请求同样失败并 toast「签到失败」，属服务端/活动状态问题；接口幂等，
+        # 活动恢复或换季后由后续 cron 自动补签。
+        return True, {"result": "INACTIVE",
+                      "report": "服务端判定当前账号暂不可领取（710010702）：常见于活动换季、"
+                                "服务端故障或账号风控，此时官方客户端签到同样失败；"
+                                "接口幂等，后续运行会自动补签"}
     if code != 200 or bcode != 0:
         return False, {"result": "ERROR",
                        "report": "签到失败：code=%s %s（HTTP %s）"

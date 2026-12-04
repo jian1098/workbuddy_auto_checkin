@@ -270,6 +270,7 @@ python refresh_qoder_token.py                                             # 没�
 | 豆包今天未签 | 调用签到接口（服务端幂等） | `CLAIMED` |
 | 豆包今天已签 | 读取幂等回执，不重复领取 | `ALREADY` |
 | 豆包活动下线/换季 | 汇报 campaign not found，需更新脚本内置 scene | `INACTIVE` |
+| 豆包账号暂不可领取（710010702） | 汇报「服务端判定暂不可领取」：活动换季/服务端故障/风控均可触发，此时官方客户端签到同样失败；幂等接口后续运行自动补签 | `INACTIVE` |
 | 豆包会话失效（710012*） | 提示重新登录后重跑 `refresh_doubao_cookie.py` | `AUTH` |
 | 未配置某一项凭证 | 该项跳过，不计入整体成败 | `SKIPPED` |
 
@@ -362,6 +363,8 @@ wps/                          WPS 金山文档版（脚本 + 说明，见 wps/RE
 **Qoder 令牌过期** — Qoder CN 的令牌由桌面端签发（`refresh_qoder_token.py` 会显示有效期）。云端报「登录态被拒（HTTP 401）」时：打开 Qoder CN 桌面端**重新登录**，再重跑 `python refresh_qoder_token.py --gh-repo OWNER/REPO` 更新 Secret。脚本不解 refresh token，不与桌面端争抢会话。
 
 **豆包 Cookie 过期** — 云端报「登录已过期（code=710012*）」时：打开豆包客户端/网页重新登录，再重跑 `python refresh_doubao_cookie.py --gh-repo OWNER/REPO`（或按第 5 步浏览器方式重新抓一次 Cookie）。脚本提示「Cookie 库被占用」时，关掉豆包客户端再跑一次（Profile 库被活动面板 webview 独占）。
+
+**豆包报 710010702「系统错误」** — 这不是登录失效（失效是 `710012*`），含义是「Cookie 有效，但服务端判定当前账号暂不可领取」：活动换季、服务端故障、账号风控都会触发，**此时官方客户端点签到同样失败**（2026-12-04 抓包实测：官方带签名请求也返回失败）。接口幂等，无需处理，后续 cron 运行会自动补签；连续多天仍失败且官方客户端也没恢复时，再考虑重新登录 / 重新抓 Cookie。
 
 **fork 之后 Actions 页签是空的** — fork 来的仓库默认不启用 Actions。进 Actions 页签，点页面中间的 **I understand my workflows, go ahead and enable them** 启用一次即可。
 
