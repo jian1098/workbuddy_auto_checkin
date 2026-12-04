@@ -198,7 +198,7 @@ python refresh_qoder_token.py                                             # 没�
 
 两条路任选（接口契约参考 [auto-signin-kit](https://github.com/hiclaw168-163/auto-signin-kit)（MIT）的 doubao 域取证）：
 
-- **脚本（Windows，需装并登录过豆包桌面端）**：`python refresh_doubao_cookie.py --gh-repo 你的用户名/workbuddy_auto_checkin`
+- **脚本（Windows，需装并登录过豆包 / 豆包工作桌面端）**：`python refresh_doubao_cookie.py --gh-repo 你的用户名/workbuddy_auto_checkin`
   （没装 gh 就省掉 `--gh-repo` 按输出手动粘贴；加 `--check` 可先远程校验会话）。客户端运行期间
   Profile 库可能被独占，提示锁库时关掉豆包客户端再跑一次。
 - **浏览器手动（任何平台）**：打开 <https://www.doubao.com> 登录 → F12 → Network → 找任意 doubao.com

@@ -42,7 +42,7 @@ from pathlib import Path
 
 from refresh_qoder_token import DecryptError, decrypt_gcm, dpapi_unprotect, redact
 
-DATA_DIR_NAME = Path("Doubao") / "User Data"
+DATA_DIR_NAMES = (Path("Doubao") / "User Data", Path("DoubaoWork") / "User Data")
 COOKIE_DBS = [Path("Default") / "Network" / "Cookies", Path("Profile *") / "Network" / "Cookies"]
 LOCAL_STATE = Path("Local State")
 
@@ -62,12 +62,16 @@ def dbg(msg):
 # ---------------------------------------------------------------- 数据目录与密钥
 
 def find_data_dir():
-    """豆包数据目录；DOUBAO_USER_DATA_DIR 覆盖。"""
+    """豆包数据目录；DOUBAO_USER_DATA_DIR 覆盖。兼容豆包（Doubao）与豆包工作（DoubaoWork）客户端。"""
     override = os.environ.get("DOUBAO_USER_DATA_DIR")
     if override:
         return Path(override).expanduser()
     local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-    return local / DATA_DIR_NAME
+    candidates = [local / name for name in DATA_DIR_NAMES]
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
 
 
 def load_key(root):
