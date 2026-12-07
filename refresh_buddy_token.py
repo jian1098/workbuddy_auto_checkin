@@ -175,17 +175,40 @@ def find_runtime():
             candidates.append(os.path.join(os.environ[name], "WorkBuddy", "WorkBuddy.exe"))
     for path in candidates:
         if os.path.isfile(path):
-            return os.path.abspath(path)
+            return _resolve_runtime(os.path.abspath(path))
     if sys.platform == "win32":
         found = _registry_runtime()
         if found:
-            return found
+            return _resolve_runtime(found)
     # 兜底：常见非默认安装位置（含本机实测的 D:\WorkBuddy）
     for root in ("C:/", "D:/", "E:/"):
         p = os.path.join(root, "WorkBuddy", "WorkBuddy.exe")
         if os.path.isfile(p):
-            return os.path.abspath(p)
+            return _resolve_runtime(os.path.abspath(p))
     raise SystemExit("未找到 WorkBuddy 客户端，请设置 WORKBUDDY_EXE 环境变量")
+
+
+def _resolve_runtime(launcher):
+    """MSIX 风格安装中 WorkBuddy.exe 只是启动器；真正的 Electron 二进制
+    在 <安装目录>/versions/<版本>/WorkBuddy-app.exe，优先返回最新版本。"""
+    versions_dir = os.path.join(os.path.dirname(launcher), "versions")
+    try:
+        entries = [
+            os.path.join(versions_dir, d, "WorkBuddy-app.exe")
+            for d in os.listdir(versions_dir)
+        ]
+    except OSError:
+        return launcher
+    real = [p for p in entries if os.path.isfile(p)]
+    if not real:
+        return launcher
+    def ver_key(p):
+        try:
+            return tuple(int(x) for x in p.split(os.sep)[-2].split("."))
+        except ValueError:
+            return (0,)
+
+    return os.path.abspath(sorted(real, key=ver_key)[-1])
 
 
 def _registry_runtime():
