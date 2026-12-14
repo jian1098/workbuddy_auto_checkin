@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""wb_auto.py —— 云端 runner 执行的每日自动化：WorkBuddy 签到 + 派猫猫旅行 + Trae 签到 + Qoder CN 领取 Credits + 豆包签到，结果推飞书。
+"""wb_auto.py —— 云端 runner 执行的每日自动化：WorkBuddy 签到 + 派猫猫旅行 + Trae 签到，结果推飞书。
 
 设计要点：
-  1. 一次运行把 WorkBuddy 签到、派猫、Trae 签到、Qoder 领取、豆包签到都做掉；
+  1. 一次运行把 WorkBuddy 签到、派猫、Trae 签到都做掉；
   2. 先领已到家的旅行积分，再判断能否派新一趟；今日名额已用则不派；
   3. 各项状态分开汇报；
   4. 猫猫失败不污染签到结论 —— 已配置的签到全部成功即整体成功；
   5. 每一项各自可选，未配置凭证的直接跳过。
 
-凭证来自 GitHub Secret（由本机 refresh_buddy_token.py / refresh_trae_token.py / refresh_qoder_token.py / refresh_doubao_cookie.py 注入），只读环境变量，不落盘、不打日志。
+凭证来自 GitHub Secret（由本机 refresh_buddy_token.py / refresh_trae_token.py 注入），只读环境变量，不落盘、不打日志。
+Qoder / 豆包模块仍保留在文件内（run_qoder / run_doubao），仅不在本流程中执行。
 """
 
 import json
@@ -678,7 +679,7 @@ def push_feishu(webhook, sections, overall_ok):
             "header": {
                 "template": color,
                 "title": {"tag": "plain_text",
-                          "content": "WorkBuddy & Trae & Qoder & 豆包 每日签到 · %s" % ("成功" if overall_ok else "部分失败")},
+                          "content": "WorkBuddy & Trae 每日签到 · %s" % ("成功" if overall_ok else "部分失败")},
             },
             "elements": [{"tag": "div", "text": {"tag": "lark_md", "content": "\n".join(lines)}}],
         },
@@ -720,18 +721,16 @@ def push_feishu(webhook, sections, overall_ok):
 def main():
     token = os.environ.get("WB_ACCESS_TOKEN")
     trae_refresh = os.environ.get("TRAE_REFRESH_TOKEN")
-    qoder_token = os.environ.get("QODER_TOKEN")
-    doubao_cookie = os.environ.get("DOUBAO_COOKIE")
     webhook = os.environ.get("FEISHU_WEBHOOK")
     endpoint = os.environ.get("WB_ENDPOINT") or DEFAULT_ENDPOINT
 
-    if not token and not trae_refresh and not qoder_token and not doubao_cookie:
-        log("缺少环境变量：WB_ACCESS_TOKEN、TRAE_REFRESH_TOKEN、QODER_TOKEN 与 DOUBAO_COOKIE 至少配置一个")
+    if not token and not trae_refresh:
+        log("缺少环境变量：WB_ACCESS_TOKEN 与 TRAE_REFRESH_TOKEN 至少配置一个")
         return 2
     if not webhook:
         log("缺少环境变量 FEISHU_WEBHOOK")
 
-    log("=== 1/5 WorkBuddy 签到 ===")
+    log("=== 1/3 WorkBuddy 签到 ===")
     if token:
         headers = {
             "Accept": "application/json",
@@ -743,7 +742,7 @@ def main():
         log("  结论：%s" % checkin["report"])
 
         # 猫猫独立 try：任何异常都不影响签到结论
-        log("=== 2/5 WorkBuddy 猫猫旅行 ===")
+        log("=== 2/3 WorkBuddy 猫猫旅行 ===")
         try:
             buddy = run_buddy(headers, endpoint)
         except Exception as e:
@@ -752,11 +751,11 @@ def main():
         skipped = "未配置 WB_ACCESS_TOKEN，跳过"
         checkin_ok, checkin = None, {"result": "SKIPPED", "report": skipped}
         log("  结论：%s" % skipped)
-        log("=== 2/5 WorkBuddy 猫猫旅行 ===")
+        log("=== 2/3 WorkBuddy 猫猫旅行 ===")
         buddy = {"result": "SKIPPED", "report": skipped}
     log("  结论：%s" % buddy.get("report", ""))
 
-    log("=== 3/5 Trae 签到 ===")
+    log("=== 3/3 Trae 签到 ===")
     if trae_refresh:
         try:
             trae_ok, trae = run_trae(trae_refresh, os.environ.get("TRAE_DEVICE_ID"),
@@ -768,54 +767,24 @@ def main():
         trae_ok, trae = None, {"result": "SKIPPED", "report": "未配置 TRAE_REFRESH_TOKEN，跳过"}
     log("  结论：%s" % trae["report"])
 
-    log("=== 4/5 Qoder CN 领取 Credits ===")
-    if qoder_token:
-        try:
-            qoder_ok, qoder = run_qoder(qoder_token,
-                                        os.environ.get("QODER_BASE_URL") or QODER_API)
-        except Exception as e:
-            qoder_ok, qoder = False, {"result": "ERROR",
-                                      "report": "Qoder 模块异常（%s: %s）" % (type(e).__name__, e)}
-    else:
-        qoder_ok, qoder = None, {"result": "SKIPPED", "report": "未配置 QODER_TOKEN，跳过"}
-    log("  结论：%s" % qoder["report"])
-
-    log("=== 5/5 豆包签到 ===")
-    if doubao_cookie:
-        try:
-            doubao_ok, doubao = run_doubao(doubao_cookie)
-        except Exception as e:
-            doubao_ok, doubao = False, {"result": "ERROR",
-                                        "report": "豆包模块异常（%s: %s）" % (type(e).__name__, e)}
-    else:
-        doubao_ok, doubao = None, {"result": "SKIPPED", "report": "未配置 DOUBAO_COOKIE，跳过"}
-    log("  结论：%s" % doubao["report"])
-
     # 整体成败看已配置的签到项（None = 未配置跳过）；猫猫不计入
-    overall_ok = (checkin_ok is not False and trae_ok is not False
-                  and qoder_ok is not False and doubao_ok is not False)
+    overall_ok = checkin_ok is not False and trae_ok is not False
     mark = {True: "✅ ", False: "❌ ", None: "⏭️ "}
     checkin_line = mark[checkin_ok] + checkin["report"]
     buddy_line = ("🐱 " + buddy.get("report", "")) if buddy.get("report") else "🐱 无结论"
     trae_line = mark[trae_ok] + trae["report"]
-    qoder_line = mark[qoder_ok] + qoder["report"]
-    doubao_line = mark[doubao_ok] + doubao["report"]
 
     # 推送状态与业务结论分开呈现：失败原因可诊断，但不污染签到结论
     push_ok, push_reason = None, "未配置（缺少 FEISHU_WEBHOOK，本次不推送）"
     if webhook:
         push_ok, push_reason = push_feishu(webhook, [("WorkBuddy 签到", checkin_line),
                                                      ("WorkBuddy 猫猫旅行", buddy_line),
-                                                     ("Trae 签到", trae_line),
-                                                     ("Qoder CN 领取 Credits", qoder_line),
-                                                     ("豆包签到", doubao_line)], overall_ok)
+                                                     ("Trae 签到", trae_line)], overall_ok)
 
     result = {
         "checkin": {"ok": checkin_ok, **checkin},
         "buddy": {k: v for k, v in buddy.items() if k != "notes"},
         "trae": {"ok": trae_ok, **trae},
-        "qoder": {"ok": qoder_ok, **qoder},
-        "doubao": {"ok": doubao_ok, **doubao},
         "push": {"ok": push_ok, "reason": push_reason},
         "overall_ok": overall_ok,
     }
@@ -832,8 +801,6 @@ def main():
                 f.write("| WorkBuddy 签到 | %s |\n" % checkin_line)
                 f.write("| WorkBuddy 猫猫旅行 | %s |\n" % buddy_line)
                 f.write("| Trae 签到 | %s |\n" % trae_line)
-                f.write("| Qoder CN 领取 Credits | %s |\n" % qoder_line)
-                f.write("| 豆包签到 | %s |\n" % doubao_line)
                 f.write("| 飞书推送 | %s |\n" % push_line)
                 f.write("| 整体 | %s |\n" % ("成功（已配置的签到均已达成）" if overall_ok
                                             else "失败（有签到未达成）"))
