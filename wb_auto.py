@@ -363,15 +363,27 @@ def trae_exchange_token(refresh_token, user_id):
 
 
 def _trae_credits(headers):
-    """查当前积分（尽力而为，失败返回空串）：从权益包列表汇总 credits_limit。"""
+    """查当前积分（尽力而为，失败返回空串）：按权益包汇总 credits_limit - usage.credits_amount。
+
+    必须带 require_usage:true，否则上游不返回 usage 明细，credits_amount 缺省为 0，
+    余额会虚高成额度总额（只报 credits_limit 就是这个原因）。
+    """
     try:
-        code, body = post(TRAE_API + "/trae/api/v2/pay/ide_user_ent_usage", headers, {})
+        code, body = post(TRAE_API + "/trae/api/v2/pay/ide_user_ent_usage", headers,
+                          {"require_usage": True, "req_source": 2})
         if not (200 <= code < 300) or not isinstance(body, dict):
             return ""
         total = 0
         for pk in body.get("user_entitlement_pack_list") or []:
+            if not isinstance(pk, dict):
+                continue
             quota = dig(pk, "entitlement_base_info", "quota") or pk.get("quota") or {}
-            total += as_int(quota.get("credits_limit"))
+            limit = as_int(quota.get("credits_limit"))
+            if limit <= 0:
+                continue
+            used = pk.get("usage")
+            used = used if isinstance(used, dict) else {}
+            total += limit - as_int(used.get("credits_amount"))
         return "，当前积分 %s" % total if total else ""
     except Exception:
         return ""
