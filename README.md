@@ -1,6 +1,6 @@
 # workbuddy_auto_checkin
 
-WorkBuddy「Buddy 加油站」的每日自动化：**签到领积分**、**派猫猫旅行并领回礼物**，外加 **Trae（国内版 trae.cn）每日签到领积分**、**Qoder CN 每日领取 Credits** 与 **豆包「天天领额度」每日签到**，结果推送到飞书。
+WorkBuddy「Buddy 加油站」的每日自动化：**签到领积分**、**派猫猫旅行并领回礼物**，外加 **Trae（国内版 trae.cn）每日签到领积分**、**Qoder CN 每日领取 Credits** 与 **豆包「天天领额度」每日签到**，结果推送到飞书。另含可选的 **WorkBuddy AI 国际版（workbuddy.ai）每日活跃与等级任务**，与国内版凭据、接口完全独立。
 
 > Trae / Qoder / 豆包签到只在 GitHub Actions 版里有，WPS 金山文档版目前只做 WorkBuddy。
 
@@ -23,7 +23,7 @@ WorkBuddy「Buddy 加油站」的每日自动化：**签到领积分**、**派�
 ## 特性
 
 - **云端定时** — 免费 runner + `schedule` 触发，本机关机照常执行
-- **一次做多件事** — 签到、成长中心旅行、Trae 签到、Qoder 领取、豆包签到在同一次运行里完成
+- **一次做多件事** — 国内 WorkBuddy 签到/猫猫、Trae 签到在同一次运行里完成；WorkBuddy AI 国际版由独立 workflow 执行每日活跃与等级任务
 - **幂等** — 先查状态再决定是否领取；已签不重领，已派不重派，Qoder 重复领取服务端幂等返回 `CLAIMED`
 - **结论解耦** — 猫猫模块任何异常都不影响签到结论；整体成败只看签到
 - **零明文入库** — 仓库不含任何凭据；token 由本机脚本导出后写入 GitHub Secret
@@ -206,12 +206,28 @@ python refresh_qoder_token.py                                             # 没�
 
 会话失效后（云端报登录已过期 `710012*`），重新登录豆包并重跑脚本 / 重新抓一次 Cookie。
 
+**可选：WorkBuddy AI 国际版（workbuddy.ai）** —— 与国内版 `WB_ACCESS_TOKEN` 不通用，单独配置：
+
+| Name | Secret 里填什么 |
+| --- | --- |
+| `WORKBUDDY_INTL_TOKENS` | 国际版多账号，每行一条 `备注|AT|uid|RT`（也兼容 `token` / `备注|token` / `备注|token|uid`；带 RT 可自动续期） |
+| `WORKBUDDY_TOKEN` | 国际版单账号兜底（登录态） |
+| `WORKBUDDY_INTL_MODELS` | 可选，保活模型链，逗号分隔 |
+
+国际版凭据用仓库里的 `workbuddy_intl_login.py` 获取（设备授权登录，免手机号，支持 Google / GitHub / X）：
+
+```
+python workbuddy_intl_login.py          # 打开浏览器授权后输出 备注|AT|uid|RT
+```
+
+把输出行填进 `WORKBUDDY_INTL_TOKENS` 即可。该流程由 `.github/workflows/workbuddy_intl.yml` 独立执行：探测签到活动 → 未领则领取 → `/v2/report` 活跃上报 → 保活对话/网页会话 → 等级任务只读回读并对已完成项领奖 → 积分前后回读。轮换后的 RT/AT 会缓存在 Actions cache（`.workbuddy-intl-state`），不会提交进仓库；飞书卡片沿用 `FEISHU_WEBHOOK`。
+
 ### 第 6 步：手动跑一次验证
 
 1. 打开你的仓库 → 点上方 **Actions** 页签
-2. 左侧选 **WorkBuddy&Trae&Qoder&Doubao每日签到自动化**
+2. 左侧选择对应 workflow：国内/Trae 为 **WorkBuddy&Trae每日签到自动化**，国际版为 **WorkBuddy AI 国际版每日活跃与任务**
 3. 右侧点 **Run workflow** 下拉，再点绿色的 **Run workflow**
-4. 等十几秒，刷新页面，飞书应该收到一条消息
+4. 等十几秒，刷新页面，飞书应该收到对应卡片（国际版任务较多时可能需要更久）
 
 > 这个页面显示绿色不代表签到一定成功（猫猫出问题不影响整体结论）。**以飞书收到的消息为准。**
 
@@ -233,6 +249,20 @@ python refresh_qoder_token.py                                             # 没�
 | `WB_RESULT_FILE` | 否 | — | 写入 Markdown 汇总表，供 Actions 的 step summary 使用 |
 
 † `WB_ACCESS_TOKEN`、`TRAE_REFRESH_TOKEN`、`QODER_TOKEN` 与 `DOUBAO_COOKIE` 至少配一个，都没配则直接退出（exit 2）。
+
+### Actions 侧（`workbuddy_intl_daily.py`，可选）
+
+| 变量 | 必填 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `WORKBUDDY_INTL_TOKENS` | 否† | — | 国际版多账号，换行或 `&` 分隔；每条 `备注|AT|uid|RT`（带 RT 自动续期） |
+| `WORKBUDDY_TOKEN` | 否† | — | 国际版单账号兜底 |
+| `WORKBUDDY_INTL_MODELS` | 否 | 官方免费四个 | 保活模型链，逗号分隔 |
+| `WORKBUDDY_INTL_STATE_DIR` | 否 | 脚本同级目录 | 令牌库/AT 文件目录；Actions 中指向 `.workbuddy-intl-state` 并走 cache |
+| `FEISHU_WEBHOOK` | 建议 | — | 复用同一个飞书机器人接收国际版报告 |
+| `QYWX_TOKEN` / `WECHAT_WEBHOOK` | 否 | — | 企业微信机器人（完整 URL 或 key） |
+| `PLUSPLUS_TOKEN` / `PUSHPLUS_TOKEN` | 否 | — | PushPlus 推送 |
+
+† `WORKBUDDY_INTL_TOKENS` 与 `WORKBUDDY_TOKEN` 至少配一个；都没配则国际版 workflow 只输出 warning 并跳过，不影响国内版/Trae workflow。
 
 ### 本机侧（`refresh_buddy_token.py`）
 

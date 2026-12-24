@@ -9,3 +9,8 @@ token*.jpg
 build/
 dist/
 *.spec
+.workbuddy-intl-state/
+wb_intl_tokens.json
+wb_intl_tokens.json.lock
+WORKBUDDY_INTL_ACCESS_TOKEN.txt
+wb_intl_login_result.json

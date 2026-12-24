@@ -1,0 +1,81 @@
+name: WorkBuddy AI 国际版每日活跃与任务
+
+on:
+  schedule:
+    # 北京时间 07:17 / 12:17 / 23:37（GitHub cron 用 UTC，北京时间 = UTC+8）
+    # GitHub schedule 仍可能延迟；脚本先查状态再领取/上报，重复运行幂等。
+    - cron: "17 23 * * *"    # 07:17 北京
+    - cron: "17 4 * * *"     # 12:17 北京
+    - cron: "37 15 * * *"    # 23:37 北京
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workbuddy-intl
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Shanghai
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: 检测国际版配置
+        id: config
+        env:
+          WORKBUDDY_INTL_TOKENS: ${{ secrets.WORKBUDDY_INTL_TOKENS }}
+          WORKBUDDY_TOKEN: ${{ secrets.WORKBUDDY_TOKEN }}
+        run: |
+          if [ -n "$WORKBUDDY_INTL_TOKENS" ] || [ -n "$WORKBUDDY_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore intl state
+        if: steps.config.outputs.enabled == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .workbuddy-intl-state
+          key: workbuddy-intl-state-${{ github.run_id }}
+          restore-keys: |
+            workbuddy-intl-state-
+
+      - name: 执行 WorkBuddy AI 国际版签到与活跃任务
+        if: steps.config.outputs.enabled == 'true'
+        env:
+          WORKBUDDY_INTL_TOKENS: ${{ secrets.WORKBUDDY_INTL_TOKENS }}
+          WORKBUDDY_TOKEN: ${{ secrets.WORKBUDDY_TOKEN }}
+          WORKBUDDY_INTL_MODELS: ${{ secrets.WORKBUDDY_INTL_MODELS }}
+          WORKBUDDY_INTL_STATE_DIR: ${{ github.workspace }}/.workbuddy-intl-state
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          QYWX_TOKEN: ${{ secrets.QYWX_TOKEN }}
+          WECHAT_WEBHOOK: ${{ secrets.WECHAT_WEBHOOK }}
+          PLUSPLUS_TOKEN: ${{ secrets.PLUSPLUS_TOKEN }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+        run: python workbuddy_intl_daily.py
+
+      - name: Save intl state
+        if: always() && steps.config.outputs.enabled == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .workbuddy-intl-state
+          key: workbuddy-intl-state-${{ github.run_id }}
+
+      - name: 未配置国际版凭据
+        if: steps.config.outputs.enabled != 'true'
+        run: echo "::warning::未配置 WORKBUDDY_INTL_TOKENS 或 WORKBUDDY_TOKEN，跳过 WorkBuddy AI 国际版。"
