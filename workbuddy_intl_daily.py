@@ -2101,8 +2101,17 @@ def parse_accounts(raw):
     return accounts
 
 
-def notify(text, title="WorkBuddy AI 每日活跃与等级任务"):
+def _feishu_streak_text(ok, note):
+    """飞书精简通知用：只保留活跃连登天数。"""
+    if not ok:
+        return "活跃上报未成功"
+    match = re.search(r"连登\s*(\d+)\s*天", str(note or ""))
+    return "活跃连登 %s 天" % match.group(1) if match else "活跃已更新"
+
+
+def notify(text, title="WorkBuddy AI 每日活跃与等级任务", feishu_text=None):
     raw = text.encode("utf-8")[:1800].decode("utf-8", "ignore")
+    feishu_raw = (feishu_text or text).encode("utf-8")[:1800].decode("utf-8", "ignore")
     webhook = os.getenv("FEISHU_WEBHOOK", "").strip()
     if webhook:
         try:
@@ -2113,7 +2122,7 @@ def notify(text, title="WorkBuddy AI 每日活跃与等级任务"):
                     "header": {"template": "blue",
                                "title": {"tag": "plain_text", "content": title}},
                     "elements": [{"tag": "div",
-                                  "text": {"tag": "lark_md", "content": raw}}],
+                                  "text": {"tag": "lark_md", "content": feishu_raw}}],
                 },
             }
             requests.post(webhook, json=payload, timeout=15)
@@ -2191,6 +2200,7 @@ def main():
             "不发送国内成长任务事件；如已完成仍会按服务端回读领奖")
 
     lines = []
+    feishu_lines = []
     for index, account in enumerate(accounts, 1):
         if ONLY and index != ONLY:
             continue
@@ -2213,6 +2223,8 @@ def main():
                     index, account["note"],
                     ("成功（%s）" % report_note) if report_ok else ("未成功（%s）" % report_note),
                     credit_text))
+                feishu_lines.append("账号%d %s：领取：report-only 未领取；%s；%s" % (
+                    index, account["note"], _feishu_streak_text(report_ok, report_note), credit_text))
                 time.sleep(2)
                 continue
             credits_before, credits_before_error = query_credit_total(
@@ -2240,6 +2252,7 @@ def main():
                 log("   %s 保活: %s" % (keep_icon, keep_note))
                 web_ok, web_note = web_conversation(account["token"], account["uid"])
                 log("   %s 网页会话: %s" % ("✅" if web_ok else "⚠️", web_note))
+            claim_text = message
             message = day_completed_note(message, available, active, checked,
                                          claim_ok, report_ok, web_ok)
             task_results = []
@@ -2268,23 +2281,31 @@ def main():
                 ("成功（%s）" % web_note) if web_ok else ("未成功（%s）" % web_note),
                 credit_text)
                 + "；等级任务：" + task_text)
+            feishu_lines.append("账号%d %s：领取：%s；%s；%s" % (
+                index, account["note"], claim_text,
+                _feishu_streak_text(report_ok, report_note), credit_text))
         except UnapprovedChannel as error:
             log("   🚫 %s：请求内容/渠道指纹被拒，不刷新、不重试；请检查 system prompt 与脱敏规则" % error)
             lines.append("账号%d %s：🚫 %s" % (index, account["note"], error))
+            feishu_lines.append("账号%d %s：❌ %s" % (index, account["note"], error))
         except AccountRestricted as error:
             log("   🚫 %s：本轮停止，不刷新、不重试" % error)
             lines.append("账号%d %s：🚫 %s" % (index, account["note"], error))
+            feishu_lines.append("账号%d %s：❌ %s" % (index, account["note"], error))
         except Exception as error:
             log("   ❌ 异常: %s" % error)
             lines.append("账号%d %s：❌ %s" % (index, account["note"], error))
+            feishu_lines.append("账号%d %s：❌ %s" % (index, account["note"], error))
         time.sleep(2)
 
     summary_title = ("🤖 WorkBuddy AI 国际版 report-only" if REPORT_ONLY
-                     else "🤖 WorkBuddy AI 国际版每日活跃与等级任务")
-    summary = summary_title + "\n" + "\n".join(lines) + "\n🕐 " + time.strftime("%Y-%m-%d %H:%M")
+                     else "🤖 WorkBuddy AI 国际版每日签到与活跃")
+    stamp = "\n🕐 " + time.strftime("%Y-%m-%d %H:%M")
+    summary = summary_title + "\n" + "\n".join(lines) + stamp
+    feishu_summary = summary_title + "\n" + "\n".join(feishu_lines) + stamp
     log(summary)
     if os.getenv("NO_NOTIFY", "").strip() != "1" and lines:
-        notify(summary)
+        notify(summary, feishu_text=feishu_summary if feishu_lines else None)
     return 0
 
 

@@ -220,7 +220,7 @@ python refresh_qoder_token.py                                             # 没�
 python workbuddy_intl_login.py          # 打开浏览器授权后输出 备注|AT|uid|RT
 ```
 
-把输出行填进 `WORKBUDDY_INTL_TOKENS` 即可。该流程由 `.github/workflows/workbuddy_intl.yml` 独立执行：探测签到活动 → 未领则领取 → `/v2/report` 活跃上报 → 保活对话/网页会话 → 等级任务只读回读并对已完成项领奖 → 积分前后回读。轮换后的 RT/AT 会缓存在 Actions cache（`.workbuddy-intl-state`），不会提交进仓库；飞书卡片沿用 `FEISHU_WEBHOOK`。
+把输出行填进 `WORKBUDDY_INTL_TOKENS` 即可。该流程由 `.github/workflows/workbuddy_intl.yml` 独立执行：探测签到活动 → 未领则领取 → `/v2/report` 活跃上报 → 保活对话/网页会话 → 积分前后回读；Actions 中等级任务默认关闭（`--no-tasks`），本地如需只读核对可去掉该参数。轮换后的 RT/AT 会缓存在 Actions cache（`.workbuddy-intl-state`），不会提交进仓库；飞书卡片沿用 `FEISHU_WEBHOOK`，内容只保留领取结果、活跃连登天数、积分变动和余额。
 
 ### 第 6 步：手动跑一次验证
 

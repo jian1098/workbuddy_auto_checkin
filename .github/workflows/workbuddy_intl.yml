@@ -67,7 +67,7 @@ jobs:
           WECHAT_WEBHOOK: ${{ secrets.WECHAT_WEBHOOK }}
           PLUSPLUS_TOKEN: ${{ secrets.PLUSPLUS_TOKEN }}
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
-        run: python workbuddy_intl_daily.py
+        run: python workbuddy_intl_daily.py --no-tasks
 
       - name: Save intl state
         if: always() && steps.config.outputs.enabled == 'true'
